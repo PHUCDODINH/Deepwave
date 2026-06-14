@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>DeepWave</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=DM+Mono:wght@400;500;600&display=swap" rel="stylesheet"/>
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#FAFAF9;font-family:'DM Sans',sans-serif;-webkit-font-smoothing:antialiased}
+::-webkit-scrollbar{width:6px}::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:#D1D0CC;border-radius:99px}
+::-webkit-scrollbar-thumb:hover{background:#A8A7A2}
+input,textarea,button{font-family:'DM Sans',sans-serif}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const {useState,useEffect,useRef} = React;
+
+/* ── DATA ──────────────────────────────────────────────────────────── */
+const SOURCES=[{id:'arxiv',label:'arXiv',icon:'📄'},{id:'github',label:'GitHub Releases',icon:'⚙️'},{id:'hn',label:'Hacker News',icon:'🔶'},{id:'devto',label:'Dev.to / Hashnode',icon:'✍️'},{id:'reddit',label:'Reddit',icon:'💬'},{id:'blogs',label:'Tech org blogs',icon:'📝'}];
+const NICHES=['LLM inference & optimization','Security & vulnerability research','Rust / systems programming','Platform engineering & eBPF','WebAssembly runtimes','On-device / edge ML','Distributed systems','Compilers & language tooling','Kubernetes & cloud-native','Database internals'];
+const TECHNOLOGIES=['PyTorch','CUDA','vLLM','llama.cpp','Rust','eBPF','WASM','Kubernetes','Postgres','Redis','Linux kernel','LLVM','Triton','TensorRT','ONNX','MLX'];
+const NOISE_FILTERS=['Beginner tutorials','Marketing / product announcements','Competing domains','Opinion pieces without data','Paywalled content','Reposts / duplicates','Funding news','Job postings'];
+const FEED=[
+  {id:1,title:'FlashAttention-3: Fast and Accurate Attention with Asynchrony and Low-precision',source:'arXiv',sid:'arxiv',date:'Apr 22',relevance:98,type:'paper',summary:'Introduces FA3, achieving 1.5–2× speedup over FA2 on H100 GPUs by exploiting asynchrony between Tensor Cores and TMA. Key finding: overlapping softmax with GEMM unlocks near-peak FP8 utilization. Directly applicable to anyone running custom attention kernels for inference optimization.',tags:['LLM inference','CUDA','attention'],inDigest:true,hero:true},
+  {id:2,title:'vLLM v0.8.0: Chunked prefill GA, speculative decoding improvements',source:'GitHub',sid:'github',date:'Apr 21',relevance:95,type:'release',summary:'vLLM v0.8.0 promotes chunked prefill to GA, reducing P99 TTFT by ~40% in production. Speculative decoding now supports Medusa heads natively. Breaking change: removed deprecated AsyncLLMEngine.',tags:['vLLM','inference','release'],inDigest:true,hero:false},
+  {id:3,title:'The hidden cost of KV cache eviction in long-context inference',source:'HN',sid:'hn',date:'Apr 21',relevance:91,type:'discussion',summary:"HN thread sparked by a Cloudflare Workers AI post measuring 3× latency regression when KV cache pressure forces eviction mid-sequence. Top comments surface StreamingLLM's sink token approach as underused mitigation.",tags:['KV cache','long context'],inDigest:true,hero:false},
+  {id:4,title:'llama.cpp adds native Metal Performance Shaders backend',source:'GitHub',sid:'github',date:'Apr 20',relevance:88,type:'release',summary:'New MPS backend achieves 40% faster token generation vs the previous Metal backend on M3 Pro. Implementation uses MPS matrix ops directly, bypassing intermediate buffers.',tags:['llama.cpp','on-device','Apple Silicon'],inDigest:true,hero:false},
+  {id:5,title:'Continuous batching is not free: scheduling overhead at >1000 req/s',source:'Dev.to',sid:'devto',date:'Apr 20',relevance:82,type:'post',summary:'Detailed post measuring scheduler CPU overhead at high request rates. Continuous batching adds 8–12ms scheduling latency per batch when routing queue depth exceeds ~500.',tags:['batching','throughput','production'],inDigest:false,hero:false},
+  {id:6,title:'SGLang v0.3: RadixAttention and native constraint decoding',source:'GitHub',sid:'github',date:'Apr 19',relevance:79,type:'release',summary:'SGLang v0.3 adds RadixAttention for KV cache reuse across requests, showing 3–5× cache hit rate improvement on multi-turn workloads. New constraint decoding supports JSON/regex natively.',tags:['SGLang','structured output'],inDigest:false,hero:false},
+  {id:7,title:'Measuring inference throughput: the metrics that actually matter',source:'Cloudflare Blog',sid:'blogs',date:'Apr 19',relevance:74,type:'post',summary:'Cloudflare Workers AI team publishes methodology for measuring LLM serving quality. Argues TTFT and TBT are more user-meaningful than throughput tokens/s.',tags:['benchmarking','metrics'],inDigest:false,hero:false},
+  {id:8,title:'MLA (Multi-head Latent Attention) in DeepSeek-V3: technical deep-dive',source:'arXiv',sid:'arxiv',date:'Apr 18',relevance:70,type:'paper',summary:"Analysis of DeepSeek-V3's MLA mechanism showing 5–13× KV cache compression vs MHA. The low-rank joint compression of keys and values is the key innovation.",tags:['attention','MLA','DeepSeek'],inDigest:false,hero:false},
+];
+const DIGESTS=[
+  {week:'Week of April 20, 2026',short:'Apr 20',subject:'FlashAttention-3 lands, vLLM 0.8 ships, and KV cache eviction is your new bottleneck',opening:'This was a heavy week for inference infrastructure. Three independent releases pushed toward the same insight: the bottleneck in production LLM serving has shifted from raw compute to memory management — specifically, how you handle KV cache under pressure.',items:FEED.filter(i=>i.inDigest),heroId:1,filtered:24,filterNote:'Filtered: 18 beginner tutorials, 4 unrelated domain items, 2 duplicates.',sent:'Sun Apr 20 at 8:02 AM'},
+  {week:'Week of April 13, 2026',short:'Apr 13',subject:'Speculative decoding at scale, Triton 3.1, and why your CUDA graphs are leaking memory',opening:'Speculative decoding matured significantly this week — three papers and two framework releases advancing it in complementary directions. A low-profile Triton 3.1 release fixed the memory leak in CUDA graph capture biting production deployments since January.',items:FEED.slice(3,7),heroId:4,filtered:31,filterNote:'Filtered: 22 beginner tutorials, 6 marketing posts, 3 duplicates.',sent:'Sun Apr 13 at 8:01 AM'},
+];
+const PROFILE_INIT={focusArea:'LLM inference & optimization',technologies:['PyTorch','CUDA','vLLM','llama.cpp','Triton'],sources:['arxiv','github','hn','blogs'],noiseFilters:['Beginner tutorials','Marketing / product announcements','Funding news'],subscription:'pro'};
+
+/* ── ICONS ─────────────────────────────────────────────────────────── */
+const IP={
+  feed:'M3 5h18M3 10h18M3 15h12',
+  digest:'M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z',
+  search:'M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z',
+  settings:'M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065zM15 12a3 3 0 11-6 0 3 3 0 016 0z',
+  cl:'M15 19l-7-7 7-7',
+  cd:'M19 9l-7 7-7-7',
+  check:'M5 13l4 4L19 7',
+  x:'M6 18L18 6M6 6l12 12',
+  star:'M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z',
+  ext:'M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14',
+  plus:'M12 5v14M5 12h14',
+  arr:'M13 7l5 5m0 0l-5 5m5-5H6',
+  filter:'M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z',
+};
+const Ico=({n,s=16,c='currentColor'})=><svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d={IP[n]||''}/></svg>;
+
+/* ── PRIMITIVES ────────────────────────────────────────────────────── */
+const A='oklch(0.42 0.13 222)';
+const SRC_C={arxiv:{bg:'#F0F4FF',tx:'#3B5BDB'},github:{bg:'#F0F0F0',tx:'#444'},hn:{bg:'#FFF4F0',tx:'#C1440E'},devto:{bg:'#F0FFF4',tx:'#2D6A4F'},reddit:{bg:'#FFF8F0',tx:'#B85C00'},blogs:{bg:'#F5F0FF',tx:'#6741D9'}};
+const SBadge=({sid,label})=>{const c=SRC_C[sid]||{bg:'#F4F4F2',tx:'#6B6A65'};return<span style={{background:c.bg,color:c.tx,fontSize:11,fontFamily:'DM Mono,monospace',padding:'2px 7px',borderRadius:4,fontWeight:500,whiteSpace:'nowrap'}}>{label}</span>;};
+const RScore=({score})=>{const c=score>=90?'#0F6B3B':score>=75?'#A05C00':'#6B6A65',bg=score>=90?'#EDFBF4':score>=75?'#FFF8EC':'#F4F4F2';return<span style={{background:bg,color:c,fontSize:11,fontFamily:'DM Mono,monospace',padding:'2px 7px',borderRadius:4,fontWeight:600}}>{score}%</span>;};
+const TTag=({label,onRemove,onClick,active})=><span onClick={onClick} style={{display:'inline-flex',alignItems:'center',gap:4,fontSize:12,padding:'3px 9px',borderRadius:999,background:active?A:'#F0F0EE',color:active?'#fff':'#444',cursor:onClick||onRemove?'pointer':'default',userSelect:'none',fontFamily:'DM Mono,monospace',border:active?'none':'1px solid #E8E7E4',transition:'all 0.12s'}}>{label}{onRemove&&<span onClick={e=>{e.stopPropagation();onRemove();}} style={{opacity:0.6}}>×</span>}</span>;
+const TypeB=({type})=>{const m={paper:'📄 Paper',release:'⚡ Release',discussion:'💬 Discussion',post:'✍️ Post'};return<span style={{fontSize:11,color:'#A8A7A2',fontFamily:'DM Mono,monospace'}}>{m[type]||m.post}</span>;};
+const Logo=({size='md'})=>{const s={sm:14,md:17,lg:22}[size],m={sm:22,md:26,lg:32}[size];return<div style={{display:'flex',alignItems:'center',gap:8}}><svg width={m} height={m} viewBox="0 0 32 32" fill="none"><rect width="32" height="32" rx="8" fill={A}/><path d="M6 18c2-4 4-7 5.5-7S14 14 16 18s4 7 5.5 7S24 22 26 18" stroke="white" strokeWidth="2.2" strokeLinecap="round"/><path d="M6 12c1.5-2 2.5-3 3.5-3S12 11 13.5 13" stroke="white" strokeWidth="1.6" strokeLinecap="round" opacity="0.5"/></svg><span style={{fontFamily:'DM Sans,sans-serif',fontWeight:700,fontSize:s,color:'#0F0F0E',letterSpacing:'-0.02em'}}>DeepWave</span></div>;};
+const Btn=({children,onClick,variant='primary',size='md',disabled,icon,style:xs={}})=>{
+  const sz={sm:'6px 14px',md:'9px 20px',lg:'12px 28px'}[size];
+  const fsz={sm:13,md:14,lg:15}[size];
+  const v={primary:{background:A,color:'#fff',border:'none'},secondary:{background:'#fff',color:'#0F0F0E',border:'1px solid #E8E7E4'},ghost:{background:'transparent',color:'#6B6A65',border:'none'}}[variant]||{};
+  return<button onClick={onClick} disabled={disabled} style={{...v,padding:sz,fontSize:fsz,borderRadius:8,cursor:disabled?'not-allowed':'pointer',opacity:disabled?0.5:1,fontFamily:'DM Sans,sans-serif',fontWeight:600,display:'inline-flex',alignItems:'center',gap:6,...xs}}>{icon&&<Ico n={icon} s={14} c={variant==='primary'?'#fff':'currentColor'}/>}{children}</button>;
+};
+const Empty=({icon,title,sub,action})=><div style={{textAlign:'center',padding:'64px 24px'}}><div style={{width:48,height:48,background:'#F4F4F2',borderRadius:12,display:'flex',alignItems:'center',justifyContent:'center',margin:'0 auto 16px'}}><Ico n={icon} s={22} c="#A8A7A2"/></div><div style={{fontFamily:'DM Sans,sans-serif',fontWeight:600,fontSize:15,color:'#0F0F0E',marginBottom:6}}>{title}</div><div style={{fontSize:13,color:'#6B6A65',maxWidth:300,margin:'0 auto 20px',lineHeight:1.6}}>{sub}</div>{action}</div>;
+
+/* ── SIDEBAR ───────────────────────────────────────────────────────── */
+const NItem=({icon,label,active,onClick,badge})=><button onClick={onClick} style={{display:'flex',alignItems:'center',gap:9,padding:'8px 12px',borderRadius:8,border:'none',cursor:'pointer',width:'100%',textAlign:'left',background:active?'oklch(0.94 0.04 222)':'transparent',color:active?A:'#6B6A65',fontFamily:'DM Sans,sans-serif',fontWeight:active?600:400,fontSize:14,transition:'all 0.12s'}}><Ico n={icon} s={16} c={active?A:'#6B6A65'}/><span style={{flex:1}}>{label}</span>{badge&&<span style={{background:A,color:'#fff',fontSize:10,fontWeight:700,padding:'1px 6px',borderRadius:999}}>{badge}</span>}</button>;
+
+const Sidebar=({screen,onNav})=><div style={{width:220,flexShrink:0,background:'#FAFAF9',borderRight:'1px solid #E8E7E4',padding:'20px 12px',display:'flex',flexDirection:'column',height:'100vh',boxSizing:'border-box',position:'sticky',top:0,overflowY:'auto'}}>
+  <div style={{marginBottom:28,paddingLeft:4}}><Logo/></div>
+  <nav style={{flex:1,display:'flex',flexDirection:'column',gap:2}}>
+    <div style={{fontSize:10,fontFamily:'DM Mono,monospace',color:'#A8A7A2',padding:'0 12px 6px',letterSpacing:'0.08em',textTransform:'uppercase'}}>Intelligence</div>
+    <NItem icon="feed" label="Feed" active={screen==='feed'} onClick={()=>onNav('feed')} badge={screen!=='feed'?'7':null}/>
+    <NItem icon="digest" label="Digest Archive" active={screen==='digest'} onClick={()=>onNav('digest')}/>
+    <NItem icon="search" label="Search" active={screen==='search'} onClick={()=>onNav('search')}/>
+    <div style={{fontSize:10,fontFamily:'DM Mono,monospace',color:'#A8A7A2',padding:'16px 12px 6px',letterSpacing:'0.08em',textTransform:'uppercase'}}>Account</div>
+    <NItem icon="settings" label="Profile & Settings" active={screen==='settings'} onClick={()=>onNav('settings')}/>
+  </nav>
+  <div style={{borderTop:'1px solid #E8E7E4',paddingTop:14}}>
+    <div style={{padding:'0 12px',marginBottom:10}}><div style={{fontSize:11,fontFamily:'DM Mono,monospace',color:'#A8A7A2',marginBottom:2}}>Tracking</div><div style={{fontSize:13,color:'#0F0F0E',fontWeight:500}}>{PROFILE_INIT.focusArea}</div></div>
+    <div style={{padding:'6px 10px',background:'#F0F4FF',borderRadius:8,margin:'0 4px'}}><div style={{fontSize:10,color:'#3B5BDB',fontFamily:'DM Mono,monospace',fontWeight:700}}>PRO</div><div style={{fontSize:11,color:'#6B6A65'}}>Next digest: Sunday 8am</div></div>
+  </div>
+</div>;
+
+/* ── ONBOARDING ────────────────────────────────────────────────────── */
+const OB_STEPS=[
+  {id:'focus',q:"What's your primary technical focus area?",sub:'This becomes the lens for everything DeepWave tracks. Be specific — the more focused, the better the signal.',type:'chips_single',options:NICHES,freetext:true,placeholder:'e.g. "Distributed tracing in Rust"'},
+  {id:'technologies',q:'Which specific technologies are you tracking?',sub:'Select all that apply. Used to score and rank items in your feed.',type:'chips_multi',options:TECHNOLOGIES,freetext:true,placeholder:'Add a technology…'},
+  {id:'sources',q:'Which sources do you already read?',sub:"DeepWave covers all of these — tell us what you already see so we can surface what you're missing.",type:'sources',options:SOURCES},
+  {id:'worthy',q:'What would make a digest worth reading?',sub:'Used to calibrate your "If you read one thing this week" pick.',type:'textarea',placeholder:'e.g. "Real benchmarks and production war stories, not theoretical papers."'},
+  {id:'noise',q:'What noise do you want filtered out?',sub:'What DeepWave does NOT surface matters as much as what it does.',type:'chips_multi',options:NOISE_FILTERS},
+];
+
+const OBStep=({step,ans,onChange})=>{
+  const [custom,setCustom]=useState('');
+  const toggle=val=>{
+    if(step.type==='chips_single'){onChange(val);return;}
+    const cur=ans||[];
+    onChange(cur.includes(val)?cur.filter(x=>x!==val):[...cur,val]);
+  };
+  const addC=()=>{if(!custom.trim())return;if(step.type==='chips_single')onChange(custom.trim());else onChange([...(ans||[]),custom.trim()]);setCustom('');};
+  if(step.type==='textarea')return<textarea value={ans||''} onChange={e=>onChange(e.target.value)} placeholder={step.placeholder} rows={5} style={{width:'100%',padding:'14px 16px',border:'1px solid #E8E7E4',borderRadius:10,fontSize:14,color:'#0F0F0E',background:'#fff',lineHeight:1.6,outline:'none',resize:'vertical'}}/>;
+  if(step.type==='sources')return<div style={{display:'flex',flexDirection:'column',gap:8}}>{step.options.map(src=>{const sel=(ans||[]).includes(src.id);return<button key={src.id} onClick={()=>toggle(src.id)} style={{display:'flex',alignItems:'center',gap:12,padding:'12px 16px',borderRadius:10,border:`1.5px solid ${sel?A:'#E8E7E4'}`,background:sel?'oklch(0.94 0.04 222)':'#fff',cursor:'pointer',textAlign:'left'}}><span style={{fontSize:18}}>{src.icon}</span><span style={{fontSize:14,color:'#0F0F0E',fontWeight:sel?600:400}}>{src.label}</span>{sel&&<span style={{marginLeft:'auto'}}><Ico n="check" s={16} c={A}/></span>}</button>;})}</div>;
+  return<div>
+    <div style={{display:'flex',flexWrap:'wrap',gap:8,marginBottom:step.freetext?14:0}}>{step.options.map(opt=>{const sel=step.type==='chips_single'?ans===opt:(ans||[]).includes(opt);return<TTag key={opt} label={opt} active={sel} onClick={()=>toggle(opt)}/>;})}</div>
+    {step.freetext&&<div style={{display:'flex',gap:8,marginTop:8}}><input value={custom} onChange={e=>setCustom(e.target.value)} onKeyDown={e=>e.key==='Enter'&&addC()} placeholder={step.placeholder} style={{flex:1,padding:'8px 14px',border:'1px solid #E8E7E4',borderRadius:8,fontSize:13,outline:'none',color:'#0F0F0E'}}/><Btn size="sm" variant="secondary" onClick={addC} icon="plus">Add</Btn></div>}
+  </div>;
+};
+
+const Onboarding=({onComplete})=>{
+  const [step,setStep]=useState(0);
+  const [answers,setAnswers]=useState({});
+  const [fin,setFin]=useState(false);
+  const cur=OB_STEPS[step],ans=answers[cur.id];
+  const ok=cur.type==='textarea'?(ans||'').trim().length>10:cur.type==='sources'?(ans||[]).length>0:cur.type==='chips_single'?!!ans:(ans||[]).length>0;
+  const next=()=>{if(step<OB_STEPS.length-1)setStep(s=>s+1);else setFin(true);};
+  if(fin)return<div style={{minHeight:'100vh',background:'#FAFAF9',display:'flex',alignItems:'center',justifyContent:'center'}}>
+    <div style={{maxWidth:520,width:'100%',padding:'0 24px',textAlign:'center'}}>
+      <div style={{width:64,height:64,background:'oklch(0.94 0.04 222)',borderRadius:16,display:'flex',alignItems:'center',justifyContent:'center',margin:'0 auto 24px'}}><Ico n="check" s={28} c={A}/></div>
+      <h2 style={{fontFamily:'DM Sans,sans-serif',fontSize:26,fontWeight:700,color:'#0F0F0E',margin:'0 0 12px',letterSpacing:'-0.02em'}}>Your domain profile is set.</h2>
+      <p style={{fontSize:15,color:'#6B6A65',lineHeight:1.7,margin:'0 0 8px'}}>DeepWave is now tracking <strong style={{color:'#0F0F0E'}}>{answers.focus||'your domain'}</strong> across your selected sources.</p>
+      <p style={{fontSize:14,color:'#A8A7A2',margin:'0 0 32px'}}>Your first digest arrives this Sunday at 8am. We're already scoring items.</p>
+      <div style={{background:'#fff',border:'1px solid #E8E7E4',borderRadius:12,padding:'20px 24px',marginBottom:28,textAlign:'left'}}>
+        <div style={{fontSize:11,fontFamily:'DM Mono,monospace',color:'#A8A7A2',marginBottom:12,letterSpacing:'0.06em',textTransform:'uppercase'}}>Profile Summary</div>
+        <div style={{display:'flex',flexDirection:'column',gap:10}}>
+          <div><span style={{fontSize:12,color:'#A8A7A2'}}>Focus area</span><br/><span style={{fontSize:14,color:'#0F0F0E',fontWeight:500}}>{answers.focus||'—'}</span></div>
+          <div><span style={{fontSize:12,color:'#A8A7A2'}}>Technologies</span><br/><div style={{display:'flex',flexWrap:'wrap',gap:4,marginTop:4}}>{(answers.technologies||[]).slice(0,6).map(t=><TTag key={t} label={t}/>)}</div></div>
+          <div><span style={{fontSize:12,color:'#A8A7A2'}}>Noise filters</span><br/><span style={{fontSize:13,color:'#6B6A65'}}>{(answers.noise||[]).join(', ')||'—'}</span></div>
+        </div>
+      </div>
+      <Btn size="lg" onClick={onComplete} icon="arr">Go to my feed</Btn>
+    </div>
+  </div>;
+  return<div style={{minHeight:'100vh',background:'#FAFAF9',display:'flex'}}>
+    <div style={{width:280,background:A,padding:'40px 32px',display:'flex',flexDirection:'column',flexShrink:0}}>
+      <Logo size="md"/>
+      <div style={{marginTop:48,flex:1}}>{OB_STEPS.map((s,i)=><div key={s.id} style={{display:'flex',gap:12,alignItems:'flex-start',marginBottom:22,opacity:i===step?1:i<step?0.65:0.3,transition:'opacity 0.3s'}}>
+        <div style={{width:22,height:22,borderRadius:999,flexShrink:0,marginTop:1,background:i<step?'rgba(255,255,255,0.3)':i===step?'#fff':'rgba(255,255,255,0.15)',display:'flex',alignItems:'center',justifyContent:'center'}}>
+          {i<step?<Ico n="check" s={12} c={A}/>:<span style={{fontSize:11,fontWeight:700,color:i===step?A:'rgba(255,255,255,0.5)'}}>{i+1}</span>}
+        </div>
+        <div style={{fontSize:13,fontWeight:i===step?600:400,color:'#fff',lineHeight:1.4}}>{s.q.split('?')[0]}</div>
+      </div>)}</div>
+      <div style={{borderTop:'1px solid rgba(255,255,255,0.2)',paddingTop:18}}><div style={{fontSize:12,color:'rgba(255,255,255,0.5)',lineHeight:1.6}}>Takes under 3 minutes. Editable anytime in settings.</div></div>
+    </div>
+    <div style={{flex:1,display:'flex',alignItems:'center',justifyContent:'center',padding:'40px 48px'}}>
+      <div style={{maxWidth:540,width:'100%'}}>
+        <div style={{display:'flex',gap:4,marginBottom:32}}>{OB_STEPS.map((_,i)=><div key={i} style={{height:3,flex:1,borderRadius:99,background:i<step?A:i===step?'oklch(0.75 0.08 222)':'#E8E7E4',transition:'background 0.3s'}}/>)}</div>
+        <div style={{fontSize:11,fontFamily:'DM Mono,monospace',color:'#A8A7A2',marginBottom:12,letterSpacing:'0.06em'}}>STEP {step+1} OF {OB_STEPS.length}</div>
+        <h2 style={{fontFamily:'DM Sans,sans-serif',fontSize:22,fontWeight:700,color:'#0F0F0E',margin:'0 0 8px',letterSpacing:'-0.02em'}}>{cur.q}</h2>
+        <p style={{fontSize:14,color:'#6B6A65',margin:'0 0 28px',lineHeight:1.6}}>{cur.sub}</p>
+        <OBStep step={cur} ans={ans} onChange={val=>setAnswers(a=>({...a,[cur.id]:val}))}/>
+        <div style={{display:'flex',gap:10,marginTop:32,alignItems:'center'}}>
+          {step>0&&<Btn variant="ghost" onClick={()=>setStep(s=>s-1)}>← Back</Btn>}
+          <div style={{flex:1}}/>
+          <Btn variant="secondary" onClick={next}>Skip</Btn>
+          <Btn variant="primary" onClick={next} disabled={!ok} icon={step===OB_STEPS.length-1?'check':'arr'}>{step===OB_STEPS.length-1?'Finish setup':'Continue'}</Btn>
+        </div>
+      </div>
+    </div>
+  </div>;
+};
+
+/* ── FEED ──────────────────────────────────────────────────────────── */
+const FeedCard=({item,onDigest})=>{
+  const [exp,setExp]=useState(false);
+  return<div style={{background:'#fff',border:'1px solid #E8E7E4',borderRadius:12,padding:'18px 20px',marginBottom:10,transition:'box-shadow 0.15s'}} onMouseEnter={e=>e.currentTarget.style.boxShadow='0 2px 12px rgba(0,0,0,0.06)'} onMouseLeave={e=>e.currentTarget.style.boxShadow='none'}>
+    <div style={{display:'flex',alignItems:'center',gap:8,marginBottom:10,flexWrap:'wrap'}}>
+      <SBadge sid={item.sid} label={item.source}/><TypeB type={item.type}/><span style={{flex:1}}/><RScore score={item.relevance}/><span style={{fontSize:11,color:'#A8A7A2',fontFamily:'DM Mono,monospace'}}>{item.date}</span>
+    </div>
+    <div style={{fontFamily:'DM Sans,sans-serif',fontWeight:600,fontSize:15,color:'#0F0F0E',lineHeight:1.45,marginBottom:10,letterSpacing:'-0.01em'}}>{item.title}</div>
+    <div style={{fontSize:13.5,color:'#4A4A48',lineHeight:1.65,marginBottom:12}}>
+      {exp?item.summary:item.summary.slice(0,160)+(item.summary.length>160?'…':'')}
+      {item.summary.length>160&&<button onClick={e=>{e.stopPropagation();setExp(v=>!v);}} style={{marginLeft:4,fontSize:12,color:A,background:'none',border:'none',cursor:'pointer',fontWeight:500,padding:0}}>{exp?'less':'more'}</button>}
+    </div>
+    <div style={{display:'flex',alignItems:'center',gap:6,flexWrap:'wrap'}}>
+      {item.tags.map(t=><TTag key={t} label={t}/>)}
+      <span style={{flex:1}}/>
+      <button style={{fontSize:12,color:'#A8A7A2',background:'none',border:'none',cursor:'pointer',display:'flex',alignItems:'center',gap:3,fontFamily:'DM Sans,sans-serif'}}><Ico n="ext" s={11} c="#A8A7A2"/> View source</button>
+    </div>
+    {item.hero&&<div style={{marginTop:10,padding:'5px 10px',background:'oklch(0.94 0.04 222)',borderRadius:6,display:'inline-flex',alignItems:'center',gap:5}}><Ico n="star" s={11} c={A}/><span style={{fontSize:11,color:A,fontFamily:'DM Mono,monospace',fontWeight:600}}>IN THIS WEEK'S DIGEST</span></div>}
+  </div>;
+};
+
+const Dashboard=({onOpenDigest})=>{
+  const [srcF,setSrcF]=useState('all');
+  const [typeF,setTypeF]=useState('all');
+  const items=FEED.filter(i=>(srcF==='all'||i.sid===srcF)&&(typeF==='all'||i.type===typeF));
+  const digest=DIGESTS[0];
+  const SFB=({id,label})=><button onClick={()=>setSrcF(id)} style={{fontSize:12,padding:'4px 12px',borderRadius:999,border:'1px solid',borderColor:srcF===id?A:'#E8E7E4',background:srcF===id?'oklch(0.94 0.04 222)':'#fff',color:srcF===id?A:'#6B6A65',cursor:'pointer',fontFamily:'DM Sans,sans-serif',fontWeight:srcF===id?600:400,transition:'all 0.12s'}}>{label}</button>;
+  const TFB=({id,label})=><button onClick={()=>setTypeF(id)} style={{fontSize:12,padding:'4px 12px',borderRadius:999,border:'1px solid',borderColor:typeF===id?'#0F0F0E':'#E8E7E4',background:typeF===id?'#0F0F0E':'#fff',color:typeF===id?'#fff':'#6B6A65',cursor:'pointer',fontFamily:'DM Sans,sans-serif',fontWeight:typeF===id?600:400,transition:'all 0.12s'}}>{label}</button>;
+  return<div style={{flex:1,overflowY:'auto',background:'#F7F7F5'}}>
+    <div style={{maxWidth:760,margin:'0 auto',padding:'32px'}}>
+      <div style={{marginBottom:24}}>
+        <h1 style={{fontFamily:'DM Sans,sans-serif',fontWeight:700,fontSize:22,color:'#0F0F0E',margin:'0 0 4px',letterSpacing:'-0.02em'}}>Your Feed</h1>
+        <div style={{fontSize:13,color:'#6B6A65'}}><span style={{fontFamily:'DM Mono,monospace'}}>{FEED.length} items</span> this week · scored against <strong>LLM inference & optimization</strong></div>
+      </div>
+      {/* Digest Banner */}
+      <div style={{background:`linear-gradient(135deg,${A} 0%,oklch(0.35 0.15 235) 100%)`,borderRadius:12,padding:'20px 24px',marginBottom:24,color:'#fff',display:'flex',alignItems:'center',gap:16}}>
+        <div style={{flex:1}}>
+          <div style={{fontSize:11,fontFamily:'DM Mono,monospace',opacity:0.7,marginBottom:4,letterSpacing:'0.06em'}}>LATEST DIGEST · {digest.sent}</div>
+          <div style={{fontFamily:'DM Sans,sans-serif',fontWeight:700,fontSize:15,letterSpacing:'-0.01em',marginBottom:4}}>{digest.subject}</div>
+          <div style={{fontSize:13,opacity:0.75}}>{digest.items.length} items · {digest.filtered} filtered out</div>
+        </div>
+        <button onClick={()=>onOpenDigest(digest)} style={{background:'rgba(255,255,255,0.15)',border:'1px solid rgba(255,255,255,0.25)',borderRadius:8,color:'#fff',padding:'8px 16px',cursor:'pointer',fontFamily:'DM Sans,sans-serif',fontWeight:600,fontSize:13,display:'flex',alignItems:'center',gap:6,flexShrink:0,whiteSpace:'nowrap'}} onMouseEnter={e=>e.currentTarget.style.background='rgba(255,255,255,0.25)'} onMouseLeave={e=>e.currentTarget.style.background='rgba(255,255,255,0.15)'}>
+          <Ico n="digest" s={14} c="#fff"/> Read digest
+        </button>
+      </div>
+      {/* Filters */}
+      <div style={{display:'flex',gap:6,flexWrap:'wrap',marginBottom:18,alignItems:'center'}}>
+        <Ico n="filter" s={14} c="#A8A7A2"/>
+        {['all','arxiv','github','hn','devto','blogs'].map(id=><SFB key={id} id={id} label={id==='all'?'All sources':id==='arxiv'?'arXiv':id==='hn'?'HN':id==='devto'?'Dev.to':id.charAt(0).toUpperCase()+id.slice(1)}/>)}
+        <div style={{width:1,height:16,background:'#E8E7E4',margin:'0 2px'}}/>
+        {['all','paper','release','discussion','post'].map(id=><TFB key={id} id={id} label={id==='all'?'All types':id.charAt(0).toUpperCase()+id.slice(1)+'s'}/>)}
+      </div>
+      {items.length>0?items.map(i=><FeedCard key={i.id} item={i} onDigest={onOpenDigest}/>):<Empty icon="feed" title="No items match these filters" sub="Try removing a filter or check back after the next pipeline run (every 6 hours)."/>}
+    </div>
+  </div>;
+};
+
+/* ── DIGEST ARCHIVE ────────────────────────────────────────────────── */
+const DigestList=({onOpen})=><div style={{flex:1,overflowY:'auto',background:'#F7F7F5'}}>
+  <div style={{maxWidth:760,margin:'0 auto',padding:'32px'}}>
+    <div style={{marginBottom:24}}><h1 style={{fontFamily:'DM Sans,sans-serif',fontWeight:700,fontSize:22,color:'#0F0F0E',margin:'0 0 4px',letterSpacing:'-0.02em'}}>Digest Archive</h1><div style={{fontSize:13,color:'#6B6A65'}}>All past digests, in order.</div></div>
+    {DIGESTS.map((d,i)=><div key={i} onClick={()=>onOpen(d)} style={{background:'#fff',border:'1px solid #E8E7E4',borderRadius:12,padding:'18px 22px',marginBottom:10,cursor:'pointer',transition:'box-shadow 0.15s'}} onMouseEnter={e=>e.currentTarget.style.boxShadow='0 2px 12px rgba(0,0,0,0.06)'} onMouseLeave={e=>e.currentTarget.style.boxShadow='none'}>
+      <div style={{display:'flex',alignItems:'center',gap:10,marginBottom:6}}>
+        <span style={{fontSize:11,fontFamily:'DM Mono,monospace',color:'#A8A7A2'}}>{d.week}</span>
+        {i===0&&<span style={{fontSize:10,background:'oklch(0.94 0.04 222)',color:A,padding:'2px 7px',borderRadius:999,fontFamily:'DM Mono,monospace',fontWeight:600}}>LATEST</span>}
+      </div>
+      <div style={{fontFamily:'DM Sans,sans-serif',fontWeight:600,fontSize:15,color:'#0F0F0E',marginBottom:6,letterSpacing:'-0.01em'}}>{d.subject}</div>
+      <div style={{fontSize:13,color:'#6B6A65'}}>{d.items.length} items · Sent {d.sent}</div>
+    </div>)}
+  </div>
+</div>;
+
+/* ── DIGEST VIEW ───────────────────────────────────────────────────── */
+const DigestItemRow=({item,isHero,idx})=><div style={isHero?{background:'oklch(0.97 0.025 222)',border:`1.5px solid oklch(0.75 0.08 222)`,borderRadius:12,padding:'20px 22px',marginBottom:10}:{borderBottom:'1px solid #F0F0EE',padding:'18px 0'}}>
+  {isHero&&<div style={{display:'flex',alignItems:'center',gap:6,marginBottom:10}}><Ico n="star" s={13} c={A}/><span style={{fontSize:11,fontFamily:'DM Mono,monospace',color:A,fontWeight:700,letterSpacing:'0.06em'}}>IF YOU READ ONE THING THIS WEEK</span></div>}
+  <div style={{display:'flex',alignItems:'center',gap:8,marginBottom:8,flexWrap:'wrap'}}>
+    {!isHero&&<span style={{fontSize:11,fontFamily:'DM Mono,monospace',color:'#C8C7C2',fontWeight:700,minWidth:20}}>{String(idx).padStart(2,'0')}</span>}
+    <SBadge sid={item.sid} label={item.source}/><TypeB type={item.type}/><span style={{flex:1}}/><RScore score={item.relevance}/>
+  </div>
+  <div style={{fontFamily:'DM Sans,sans-serif',fontWeight:600,fontSize:isHero?17:15,color:'#0F0F0E',lineHeight:1.45,marginBottom:10,letterSpacing:'-0.01em'}}>{item.title}</div>
+  <div style={{fontSize:13.5,color:'#4A4A48',lineHeight:1.7,marginBottom:10}}>{item.summary}</div>
+  <div style={{display:'flex',alignItems:'center',gap:6,flexWrap:'wrap'}}>{item.tags.map(t=><TTag key={t} label={t}/>)}<span style={{flex:1}}/><button style={{fontSize:12,color:A,background:'none',border:'none',cursor:'pointer',display:'flex',alignItems:'center',gap:4,fontFamily:'DM Sans,sans-serif',fontWeight:500}}><Ico n="ext" s={12} c={A}/> Read original</button></div>
+</div>;
+
+const DigestView=({digest,onBack,onSelect})=>{
+  const [nav,setNav]=useState(false);
+  const hero=digest.items.find(i=>i.id===digest.heroId);
+  const rest=digest.items.filter(i=>i.id!==digest.heroId);
+  return<div style={{flex:1,overflowY:'auto',background:'#F7F7F5'}}>
+    <div style={{maxWidth:680,margin:'0 auto',padding:'32px 32px 64px'}}>
+      <div style={{display:'flex',alignItems:'center',gap:8,marginBottom:28}}>
+        <button onClick={onBack} style={{background:'none',border:'none',cursor:'pointer',display:'flex',alignItems:'center',gap:4,color:'#6B6A65',fontSize:13,padding:0}}><Ico n="cl" s={14} c="#6B6A65"/> Digest Archive</button>
+        <span style={{color:'#E8E7E4'}}>/</span>
+        <span style={{fontSize:13,color:'#A8A7A2',fontFamily:'DM Mono,monospace'}}>{digest.short}</span>
+        <span style={{flex:1}}/>
+        <div style={{position:'relative'}}>
+          <button onClick={()=>setNav(v=>!v)} style={{background:'#fff',border:'1px solid #E8E7E4',borderRadius:7,padding:'5px 12px',fontSize:12,color:'#6B6A65',cursor:'pointer',display:'flex',alignItems:'center',gap:4}}>Browse digests <Ico n="cd" s={12} c="#6B6A65"/></button>
+          {nav&&<div style={{position:'absolute',right:0,top:'110%',background:'#fff',border:'1px solid #E8E7E4',borderRadius:10,padding:6,minWidth:260,zIndex:100,boxShadow:'0 8px 24px rgba(0,0,0,0.1)'}}>
+            {DIGESTS.map((d,i)=><button key={i} onClick={()=>{onSelect(d);setNav(false);}} style={{display:'block',width:'100%',textAlign:'left',padding:'8px 12px',borderRadius:7,background:d.week===digest.week?'oklch(0.94 0.04 222)':'transparent',border:'none',cursor:'pointer'}}>
+              <div style={{fontSize:12,fontFamily:'DM Mono,monospace',color:'#A8A7A2'}}>{d.week}</div>
+              <div style={{fontSize:13,color:'#0F0F0E',fontWeight:500,marginTop:1}}>{d.subject.slice(0,50)}…</div>
+            </button>)}
+          </div>}
+        </div>
+      </div>
+      <div style={{marginBottom:32}}>
+        <div style={{fontSize:11,fontFamily:'DM Mono,monospace',color:'#A8A7A2',marginBottom:8,letterSpacing:'0.06em'}}>{digest.week.toUpperCase()} · SENT {digest.sent}</div>
+        <h1 style={{fontFamily:'DM Sans,sans-serif',fontSize:24,fontWeight:700,color:'#0F0F0E',margin:'0 0 16px',lineHeight:1.3,letterSpacing:'-0.03em'}}>{digest.subject}</h1>
+        <div style={{display:'flex',gap:24,padding:'12px 0',borderTop:'1px solid #E8E7E4',borderBottom:'1px solid #E8E7E4'}}>
+          {[['Items covered',digest.items.length],['Items filtered',digest.filtered],['Sources',[...new Set(digest.items.map(i=>i.source))].length]].map(([l,v])=><div key={l}><div style={{fontFamily:'DM Mono,monospace',fontSize:20,fontWeight:700,color:'#0F0F0E'}}>{v}</div><div style={{fontSize:11,color:'#A8A7A2',fontFamily:'DM Mono,monospace'}}>{l}</div></div>)}
+        </div>
+      </div>
+      <div style={{marginBottom:32}}>
+        <div style={{fontSize:11,fontFamily:'DM Mono,monospace',color:'#A8A7A2',letterSpacing:'0.08em',marginBottom:12}}>THIS WEEK IN BRIEF</div>
+        <p style={{fontSize:15,color:'#2A2A28',lineHeight:1.75,margin:0,borderLeft:`3px solid ${A}`,paddingLeft:16}}>{digest.opening}</p>
+      </div>
+      {hero&&<div style={{marginBottom:32}}><DigestItemRow item={hero} isHero={true}/></div>}
+      <div style={{marginBottom:32}}>
+        <div style={{fontSize:11,fontFamily:'DM Mono,monospace',color:'#A8A7A2',letterSpacing:'0.08em',marginBottom:16}}>TOP {rest.length} THIS WEEK</div>
+        {rest.map((item,i)=><DigestItemRow key={item.id} item={item} isHero={false} idx={i+1}/>)}
+      </div>
+      <div style={{background:'#F4F4F2',borderRadius:10,padding:'14px 18px'}}>
+        <div style={{fontSize:11,fontFamily:'DM Mono,monospace',color:'#A8A7A2',letterSpacing:'0.06em',marginBottom:4}}>NOISE FILTERED</div>
+        <div style={{fontSize:13,color:'#6B6A65',lineHeight:1.6}}>{digest.filterNote}</div>
+      </div>
+    </div>
+  </div>;
+};
+
+/* ── SEARCH ────────────────────────────────────────────────────────── */
+const SearchScreen=()=>{
+  const [q,setQ]=useState('');
+  const [sub,setSub]=useState('');
+  const [foc,setFoc]=useState(false);
+  const ref=useRef();
+  useEffect(()=>{ref.current?.focus();},[]);
+  const results=sub.trim()?FEED.filter(i=>i.title.toLowerCase().includes(sub.toLowerCase())||i.summary.toLowerCase().includes(sub.toLowerCase())||i.tags.some(t=>t.toLowerCase().includes(sub.toLowerCase()))):[];
+  const hl=(text,query)=>{
+    if(!query.trim())return text;
+    const re=new RegExp(`(${query.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')})`,'gi');
+    return text.split(re).map((p,i)=>re.test(p)?<mark key={i} style={{background:'oklch(0.93 0.06 80)',color:'#0F0F0E',borderRadius:2,padding:'0 1px'}}>{p}</mark>:p);
+  };
+  const doSearch=v=>{setQ(v);setSub(v);};
+  const SUGG=['KV cache','vLLM','speculative decoding','FlashAttention','CUDA','on-device inference'];
+  return<div style={{flex:1,overflowY:'auto',background:'#F7F7F5'}}>
+    <div style={{maxWidth:720,margin:'0 auto',padding:'40px 32px'}}>
+      <div style={{marginBottom:28}}><h1 style={{fontFamily:'DM Sans,sans-serif',fontWeight:700,fontSize:22,color:'#0F0F0E',margin:'0 0 4px',letterSpacing:'-0.02em'}}>Search</h1><div style={{fontSize:13,color:'#6B6A65'}}>Full-text search across all stored items in your domain.</div></div>
+      <div style={{display:'flex',alignItems:'center',gap:0,background:'#fff',border:`1.5px solid ${foc?A:'#E8E7E4'}`,borderRadius:12,padding:'0 16px',marginBottom:16,transition:'border-color 0.15s',boxShadow:foc?`0 0 0 3px oklch(0.94 0.04 222)`:'none'}}>
+        <Ico n="search" s={18} c="#A8A7A2"/>
+        <input ref={ref} value={q} onChange={e=>setQ(e.target.value)} onFocus={()=>setFoc(true)} onBlur={()=>setFoc(false)} onKeyDown={e=>e.key==='Enter'&&doSearch(q)} placeholder="Search papers, releases, discussions…" style={{flex:1,border:'none',outline:'none',padding:'14px 12px',fontSize:15,color:'#0F0F0E',background:'transparent'}}/>
+        {q&&<button onClick={()=>{setQ('');setSub('');}} style={{background:'none',border:'none',cursor:'pointer',color:'#A8A7A2',padding:4}}><Ico n="x" s={14} c="#A8A7A2"/></button>}
+        <button onClick={()=>doSearch(q)} style={{background:A,color:'#fff',border:'none',borderRadius:8,padding:'7px 16px',cursor:'pointer',fontFamily:'DM Sans,sans-serif',fontWeight:600,fontSize:13,marginLeft:8,flexShrink:0}}>Search</button>
+      </div>
+      {!sub&&<div>
+        <div style={{fontSize:11,fontFamily:'DM Mono,monospace',color:'#A8A7A2',marginBottom:10,letterSpacing:'0.06em'}}>SUGGESTED SEARCHES</div>
+        <div style={{display:'flex',flexWrap:'wrap',gap:7,marginBottom:40}}>{SUGG.map(s=><button key={s} onClick={()=>doSearch(s)} style={{fontSize:13,padding:'6px 14px',borderRadius:999,border:'1px solid #E8E7E4',background:'#fff',color:'#444',cursor:'pointer',transition:'background 0.1s'}} onMouseEnter={e=>e.currentTarget.style.background='#F4F4F2'} onMouseLeave={e=>e.currentTarget.style.background='#fff'}>{s}</button>)}</div>
+        <Empty icon="search" title="Search your intelligence archive" sub="Everything DeepWave has collected for your domain is searchable here."/>
+      </div>}
+      {sub&&<div>
+        <div style={{fontSize:13,color:'#6B6A65',marginBottom:16}}>{results.length>0?<><strong style={{color:'#0F0F0E'}}>{results.length} result{results.length!==1?'s':''}</strong> for "{sub}"</>:<>No results for "<strong>{sub}</strong>"</>}</div>
+        {results.length>0?<div style={{display:'flex',flexDirection:'column',gap:10}}>{results.map(item=><div key={item.id} style={{background:'#fff',border:'1px solid #E8E7E4',borderRadius:12,padding:'16px 20px',transition:'box-shadow 0.15s'}} onMouseEnter={e=>e.currentTarget.style.boxShadow='0 2px 12px rgba(0,0,0,0.06)'} onMouseLeave={e=>e.currentTarget.style.boxShadow='none'}>
+          <div style={{display:'flex',gap:8,alignItems:'center',marginBottom:8,flexWrap:'wrap'}}><SBadge sid={item.sid} label={item.source}/><TypeB type={item.type}/><span style={{flex:1}}/><RScore score={item.relevance}/><span style={{fontSize:11,color:'#A8A7A2',fontFamily:'DM Mono,monospace'}}>{item.date}</span></div>
+          <div style={{fontFamily:'DM Sans,sans-serif',fontWeight:600,fontSize:15,color:'#0F0F0E',lineHeight:1.45,marginBottom:8}}>{item.title}</div>
+          <div style={{fontSize:13,color:'#6B6A65',lineHeight:1.65,marginBottom:8}}>{item.summary.slice(0,200)}…</div>
+          <div style={{display:'flex',gap:6,flexWrap:'wrap'}}>{item.tags.map(t=><TTag key={t} label={t}/>)}</div>
+        </div>)}</div>:<Empty icon="search" title="No matching items" sub="Try different keywords or check back after the next pipeline run." action={<Btn variant="secondary" size="sm" onClick={()=>{setQ('');setSub('');}}>Clear search</Btn>}/>}
+      </div>}
+    </div>
+  </div>;
+};
+
+/* ── SETTINGS ──────────────────────────────────────────────────────── */
+const EditChips=({label,items,options,onUpdate})=>{
+  const [adding,setAdding]=useState(false);
+  const [custom,setCustom]=useState('');
+  const add=v=>{if(!items.includes(v))onUpdate([...items,v]);};
+  const addC=()=>{if(custom.trim()){add(custom.trim());setCustom('');setAdding(false);}};
+  return<div style={{marginBottom:20}}>
+    <div style={{fontSize:12,color:'#A8A7A2',fontFamily:'DM Mono,monospace',marginBottom:8,letterSpacing:'0.04em'}}>{label}</div>
+    <div style={{display:'flex',flexWrap:'wrap',gap:6,marginBottom:8}}>
+      {items.map(v=><TTag key={v} label={v} onRemove={()=>onUpdate(items.filter(i=>i!==v))}/>)}
+      {!adding&&<button onClick={()=>setAdding(true)} style={{fontSize:12,padding:'3px 10px',borderRadius:999,border:'1px dashed #D1D0CC',background:'transparent',color:'#6B6A65',cursor:'pointer'}}>+ Add</button>}
+    </div>
+    {adding&&<div><div style={{display:'flex',flexWrap:'wrap',gap:6,marginBottom:8}}>
+      {options.filter(o=>!items.includes(o)).slice(0,12).map(o=><button key={o} onClick={()=>add(o)} style={{fontSize:12,padding:'3px 10px',borderRadius:999,border:'1px solid #E8E7E4',background:'#F4F4F2',color:'#444',cursor:'pointer',fontFamily:'DM Mono,monospace'}} onMouseEnter={e=>{e.currentTarget.style.background='oklch(0.94 0.04 222)';e.currentTarget.style.color=A;}} onMouseLeave={e=>{e.currentTarget.style.background='#F4F4F2';e.currentTarget.style.color='#444';}}>{o}</button>)}
+      <input value={custom} onChange={e=>setCustom(e.target.value)} onKeyDown={e=>e.key==='Enter'&&addC()} placeholder="Custom…" style={{fontSize:12,padding:'3px 10px',borderRadius:999,border:'1px solid #E8E7E4',outline:'none',fontFamily:'DM Mono,monospace',width:120}}/>
+      <button onClick={()=>setAdding(false)} style={{background:'none',border:'none',cursor:'pointer',color:'#A8A7A2',fontSize:12}}>Done</button>
+    </div></div>}
+  </div>;
+};
+
+const SrcToggle=({src,active,onToggle})=><div style={{display:'flex',alignItems:'center',gap:12,padding:'11px 16px',background:'#fff',border:'1px solid #E8E7E4',borderRadius:10,marginBottom:8}}>
+  <span style={{fontSize:16}}>{src.icon}</span>
+  <span style={{fontSize:14,color:'#0F0F0E',flex:1}}>{src.label}</span>
+  <button onClick={onToggle} style={{width:40,height:22,borderRadius:999,border:'none',cursor:'pointer',background:active?A:'#D1D0CC',position:'relative',transition:'background 0.2s',flexShrink:0}}>
+    <div style={{position:'absolute',top:3,left:active?20:3,width:16,height:16,borderRadius:'50%',background:'#fff',transition:'left 0.2s',boxShadow:'0 1px 3px rgba(0,0,0,0.2)'}}/>
+  </button>
+</div>;
+
+const SettingsScreen=()=>{
+  const [profile,setProfile]=useState({...PROFILE_INIT});
+  const [saved,setSaved]=useState(false);
+  const [tab,setTab]=useState('profile');
+  const save=()=>{setSaved(true);setTimeout(()=>setSaved(false),2200);};
+  const TABS=['profile','sources','filters','billing'];
+  const TLABELS={profile:'Domain Profile',sources:'Sources',filters:'Noise Filters',billing:'Plan & Billing'};
+  return<div style={{flex:1,overflowY:'auto',background:'#F7F7F5'}}>
+    <div style={{maxWidth:700,margin:'0 auto',padding:'32px'}}>
+      <div style={{marginBottom:24}}><h1 style={{fontFamily:'DM Sans,sans-serif',fontWeight:700,fontSize:22,color:'#0F0F0E',margin:'0 0 4px',letterSpacing:'-0.02em'}}>Profile & Settings</h1><div style={{fontSize:13,color:'#6B6A65'}}>Your domain profile drives all personalization.</div></div>
+      <div style={{display:'flex',gap:0,marginBottom:28,borderBottom:'1px solid #E8E7E4'}}>
+        {TABS.map(t=><button key={t} onClick={()=>setTab(t)} style={{padding:'9px 18px',border:'none',background:'transparent',cursor:'pointer',fontSize:14,fontWeight:tab===t?600:400,color:tab===t?'#0F0F0E':'#6B6A65',borderBottom:`2px solid ${tab===t?'#0F0F0E':'transparent'}`,marginBottom:-1,transition:'all 0.12s'}}>{TLABELS[t]}</button>)}
+      </div>
+      {tab==='profile'&&<div>
+        <div style={{marginBottom:28,paddingBottom:20,borderBottom:'1px solid #E8E7E4'}}>
+          <div style={{fontFamily:'DM Sans,sans-serif',fontWeight:700,fontSize:15,color:'#0F0F0E',marginBottom:4}}>Focus Area</div>
+          <div style={{fontSize:13,color:'#6B6A65',marginBottom:16}}>The primary lens for scoring and filtering all content.</div>
+          <div style={{display:'flex',flexWrap:'wrap',gap:6}}>
+            {NICHES.map(n=><TTag key={n} label={n} active={profile.focusArea===n} onClick={()=>setProfile(p=>({...p,focusArea:n}))}/>)}
+          </div>
+        </div>
+        <div style={{marginBottom:28}}>
+          <div style={{fontFamily:'DM Sans,sans-serif',fontWeight:700,fontSize:15,color:'#0F0F0E',marginBottom:4}}>Tracked Technologies</div>
+          <div style={{fontSize:13,color:'#6B6A65',marginBottom:16}}>Used to boost relevance scores for items mentioning these.</div>
+          <EditChips label="TECHNOLOGIES" items={profile.technologies} options={TECHNOLOGIES} onUpdate={v=>setProfile(p=>({...p,technologies:v}))}/>
+        </div>
+      </div>}
+      {tab==='sources'&&<div>
+        <div style={{fontFamily:'DM Sans,sans-serif',fontWeight:700,fontSize:15,color:'#0F0F0E',marginBottom:4}}>Active Sources</div>
+        <div style={{fontSize:13,color:'#6B6A65',marginBottom:16}}>DeepWave monitors all enabled sources every 6 hours.</div>
+        {SOURCES.map(src=><SrcToggle key={src.id} src={src} active={profile.sources.includes(src.id)} onToggle={()=>setProfile(p=>({...p,sources:p.sources.includes(src.id)?p.sources.filter(s=>s!==src.id):[...p.sources,src.id]}))}/>)}
+      </div>}
+      {tab==='filters'&&<div>
+        <div style={{fontFamily:'DM Sans,sans-serif',fontWeight:700,fontSize:15,color:'#0F0F0E',marginBottom:4}}>Noise Filters</div>
+        <div style={{fontSize:13,color:'#6B6A65',marginBottom:16}}>Items matching these patterns are excluded from your feed and digest.</div>
+        <EditChips label="ACTIVE FILTERS" items={profile.noiseFilters} options={NOISE_FILTERS} onUpdate={v=>setProfile(p=>({...p,noiseFilters:v}))}/>
+        <div style={{padding:'12px 16px',background:'oklch(0.97 0.025 222)',borderRadius:8,border:`1px solid oklch(0.88 0.05 222)`}}>
+          <div style={{fontSize:12,color:A,fontFamily:'DM Mono,monospace',fontWeight:600,marginBottom:4}}>How filtering works</div>
+          <div style={{fontSize:13,color:'#4A4A48',lineHeight:1.6}}>Noise filters apply as a hard exclusion — matching items are stored but never surface in your feed or digest.</div>
+        </div>
+      </div>}
+      {tab==='billing'&&<div>
+        <div style={{background:'#fff',border:'1px solid #E8E7E4',borderRadius:12,padding:'20px 24px',marginBottom:16}}>
+          <div style={{display:'flex',alignItems:'center',gap:10,marginBottom:12}}>
+            <span style={{background:'#F0F4FF',color:'#3B5BDB',fontSize:11,fontFamily:'DM Mono,monospace',padding:'3px 8px',borderRadius:5,fontWeight:700}}>PRO</span>
+            <span style={{fontFamily:'DM Sans,sans-serif',fontWeight:600,fontSize:16,color:'#0F0F0E'}}>Pro — $25/month</span>
+          </div>
+          {['3 domain profiles','Daily feed updates','Full archive (500 items/week)','Weekly digest — every Sunday 8am'].map(f=><div key={f} style={{display:'flex',alignItems:'center',gap:8,fontSize:14,color:'#4A4A48',marginBottom:6}}><Ico n="check" s={14} c={A}/>{f}</div>)}
+          <div style={{marginTop:14,paddingTop:12,borderTop:'1px solid #F0F0EE',fontSize:12,color:'#A8A7A2'}}>Next billing: May 23, 2026</div>
+        </div>
+        <Btn variant="secondary" size="sm">Manage billing</Btn>
+        <div style={{marginTop:28,paddingTop:20,borderTop:'1px solid #E8E7E4'}}>
+          <div style={{fontFamily:'DM Sans,sans-serif',fontWeight:700,fontSize:15,color:'#0F0F0E',marginBottom:4}}>Upgrade to Team</div>
+          <div style={{fontSize:13,color:'#6B6A65',marginBottom:12}}>10 users, shared digest, team feed, admin dashboard — $49/month.</div>
+          <Btn variant="primary" size="md">Upgrade to Team</Btn>
+        </div>
+      </div>}
+      {tab!=='billing'&&<div style={{display:'flex',alignItems:'center',gap:12,marginTop:24}}>
+        <Btn variant="primary" onClick={save} size="md" icon={saved?'check':undefined}>{saved?'Saved!':'Save changes'}</Btn>
+        {saved&&<span style={{fontSize:13,color:'#0F6B3B'}}>Changes apply on next pipeline run.</span>}
+      </div>}
+    </div>
+  </div>;
+};
+
+/* ── APP ───────────────────────────────────────────────────────────── */
+const TWEAK_DEFAULTS = /*EDITMODE-BEGIN*/{"startScreen":"onboarding"}/*EDITMODE-END*/;
+
+const App=()=>{
+  const init=()=>{try{return JSON.parse(localStorage.getItem('dw_screen')||'null');}catch{return null;}};
+  const [screen,setScreen]=useState(init()||TWEAK_DEFAULTS.startScreen||'onboarding');
+  const [digest,setDigest]=useState(DIGESTS[0]);
+  useEffect(()=>{localStorage.setItem('dw_screen',JSON.stringify(screen));},[screen]);
+  const nav=s=>setScreen(s);
+  const openDigest=d=>{setDigest(d);nav('digest');};
+
+  if(screen==='onboarding') return <Onboarding onComplete={()=>nav('feed')}/>;
+  const withSidebar=(content)=><div style={{display:'flex',height:'100vh',overflow:'hidden'}}><Sidebar screen={screen} onNav={nav}/>{content}</div>;
+  if(screen==='feed') return withSidebar(<Dashboard onOpenDigest={openDigest}/>);
+  if(screen==='digest') return withSidebar(<DigestView digest={digest} onBack={()=>nav('digest-list')} onSelect={d=>{setDigest(d);}}/>);
+  if(screen==='digest-list') return withSidebar(<DigestList onOpen={openDigest}/>);
+  if(screen==='search') return withSidebar(<SearchScreen/>);
+  if(screen==='settings') return withSidebar(<SettingsScreen/>);
+  return null;
+};
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+</script>
+
+<script>
+// Tweaks panel
+const panel=document.createElement('div');
+panel.id='tweaks-panel';
+panel.style.cssText='display:none;position:fixed;bottom:24px;right:24px;z-index:9999;background:#fff;border:1px solid #E8E7E4;border-radius:14px;box-shadow:0 8px 32px rgba(0,0,0,0.12);padding:20px;width:240px;font-family:DM Sans,sans-serif;';
+panel.innerHTML=`<div style="font-weight:700;font-size:13px;color:#0F0F0E;margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;">Tweaks<button onclick="document.getElementById('tweaks-panel').style.display='none';window.parent.postMessage({type:'__deactivate_edit_mode'},'*');" style="background:none;border:none;cursor:pointer;color:#A8A7A2;font-size:16px;">×</button></div>
+<div style="font-size:11px;color:#A8A7A2;font-family:DM Mono,monospace;margin-bottom:8px;letter-spacing:0.06em;">JUMP TO SCREEN</div>
+<div style="display:flex;flex-direction:column;gap:5px;margin-bottom:16px;">
+${[['onboarding','Onboarding'],['feed','Feed'],['digest-list','Digest Archive'],['search','Search'],['settings','Settings']].map(([s,l])=>`<button onclick="localStorage.setItem('dw_screen',JSON.stringify('${s}'));location.reload();" style="padding:7px 12px;border-radius:7px;border:1px solid #E8E7E4;background:#F7F7F5;cursor:pointer;font-size:13px;text-align:left;">${l}</button>`).join('')}
+</div>`;
+document.body.appendChild(panel);
+window.addEventListener('message',e=>{
+  if(e.data?.type==='__activate_edit_mode') panel.style.display='block';
+  if(e.data?.type==='__deactivate_edit_mode') panel.style.display='none';
+});
+window.parent.postMessage({type:'__edit_mode_available'},'*');
+</script>
+</body>
+</html>
